@@ -31,6 +31,124 @@ function fixImagePaths(container) {
   });
 }
 
+// Wraps every <img> in container with a hover zoom button and wires both the button and the
+// image itself to open the shared lightbox. Safe to call more than once on the same container.
+function enhanceImages(container) {
+  container.querySelectorAll('img').forEach(img => {
+    if (img.closest('.img-zoom-wrap')) return;
+
+    const wrap = document.createElement('span');
+    wrap.className = 'img-zoom-wrap';
+    img.parentNode.insertBefore(wrap, img);
+    wrap.appendChild(img);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'img-zoom-btn';
+    btn.title = 'Zoom image';
+    btn.setAttribute('aria-label', 'Zoom image');
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" class="icon"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="M11 8v6M8 11h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M21 21l-4.3-4.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    btn.addEventListener('click', e => { e.stopPropagation(); openLightbox(img.getAttribute('src')); });
+    wrap.appendChild(btn);
+
+    img.addEventListener('click', () => openLightbox(img.getAttribute('src')));
+  });
+}
+
+const lightbox = { scale: 1, x: 0, y: 0, dragging: false, lastX: 0, lastY: 0 };
+const LIGHTBOX_MIN_SCALE = 1;
+const LIGHTBOX_MAX_SCALE = 6;
+
+function applyLightboxTransform() {
+  const img = document.getElementById('lightbox-img');
+  img.style.transform = 'translate(' + lightbox.x + 'px, ' + lightbox.y + 'px) scale(' + lightbox.scale + ')';
+  img.style.cursor = lightbox.scale > 1 ? 'grab' : 'zoom-in';
+  document.getElementById('lightbox-zoom-level').textContent = Math.round(lightbox.scale * 100) + '%';
+}
+
+function zoomLightboxBy(factor) {
+  lightbox.scale = Math.min(LIGHTBOX_MAX_SCALE, Math.max(LIGHTBOX_MIN_SCALE, lightbox.scale * factor));
+  if (lightbox.scale === LIGHTBOX_MIN_SCALE) { lightbox.x = 0; lightbox.y = 0; }
+  applyLightboxTransform();
+}
+
+function resetLightboxZoom() {
+  lightbox.scale = 1;
+  lightbox.x = 0;
+  lightbox.y = 0;
+  applyLightboxTransform();
+}
+
+function openLightbox(src) {
+  if (!src) return;
+  document.getElementById('lightbox-img').src = src;
+  resetLightboxZoom();
+  document.getElementById('lightbox-overlay').hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  document.getElementById('lightbox-overlay').hidden = true;
+  document.getElementById('lightbox-img').src = '';
+  document.body.style.overflow = '';
+}
+
+function initLightbox() {
+  const overlay = document.getElementById('lightbox-overlay');
+  const viewport = document.getElementById('lightbox-viewport');
+  const img = document.getElementById('lightbox-img');
+
+  document.getElementById('lightbox-zoom-in').addEventListener('click', () => zoomLightboxBy(1.25));
+  document.getElementById('lightbox-zoom-out').addEventListener('click', () => zoomLightboxBy(1 / 1.25));
+  document.getElementById('lightbox-zoom-reset').addEventListener('click', resetLightboxZoom);
+  document.getElementById('lightbox-close').addEventListener('click', closeLightbox);
+
+  overlay.addEventListener('click', e => {
+    if (!e.target.closest('button') && e.target !== img) closeLightbox();
+  });
+
+  viewport.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoomLightboxBy(e.deltaY < 0 ? 1.15 : 1 / 1.15);
+  }, { passive: false });
+
+  img.addEventListener('dblclick', () => {
+    if (lightbox.scale > 1) resetLightboxZoom(); else zoomLightboxBy(2);
+  });
+
+  img.addEventListener('mousedown', e => {
+    if (lightbox.scale <= 1) return;
+    e.preventDefault();
+    lightbox.dragging = true;
+    lightbox.lastX = e.clientX;
+    lightbox.lastY = e.clientY;
+    img.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('mousemove', e => {
+    if (!lightbox.dragging) return;
+    lightbox.x += e.clientX - lightbox.lastX;
+    lightbox.y += e.clientY - lightbox.lastY;
+    lightbox.lastX = e.clientX;
+    lightbox.lastY = e.clientY;
+    applyLightboxTransform();
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!lightbox.dragging) return;
+    lightbox.dragging = false;
+    img.style.cursor = lightbox.scale > 1 ? 'grab' : 'zoom-in';
+  });
+
+  document.addEventListener('keydown', e => {
+    if (overlay.hidden) return;
+    if (e.key === 'Escape') closeLightbox();
+    if (e.key === '+' || e.key === '=') zoomLightboxBy(1.25);
+    if (e.key === '-' || e.key === '_') zoomLightboxBy(1 / 1.25);
+    if (e.key === '0') resetLightboxZoom();
+  });
+}
+
 function initTheme() {
   const saved = localStorage.getItem('theme');
   if (saved) document.documentElement.setAttribute('data-theme', saved);
@@ -121,6 +239,7 @@ function buildQuestionCard(post, key) {
   question.className = 'question-text';
   question.innerHTML = post.QuestionText || '';
   fixImagePaths(question);
+  enhanceImages(question);
   card.appendChild(question);
 
   if (post.Options && post.Options.length) {
@@ -128,7 +247,9 @@ function buildQuestionCard(post, key) {
     options.className = 'options';
     post.Options.forEach(o => {
       const li = document.createElement('li');
-      li.textContent = o;
+      li.innerHTML = o;
+      fixImagePaths(li);
+      enhanceImages(li);
       options.appendChild(li);
     });
     card.appendChild(options);
@@ -153,6 +274,7 @@ function buildQuestionCard(post, key) {
     explanation.className = 'explanation';
     explanation.innerHTML = post.ExplanationHtml;
     fixImagePaths(explanation);
+    enhanceImages(explanation);
     answer.appendChild(explanation);
   }
 
@@ -466,6 +588,7 @@ function onClearClick() {
 
 function init() {
   initTheme();
+  initLightbox();
 
   const posts = Array.isArray(window.QUESTION_DATA) ? window.QUESTION_DATA : [];
   state.sections = buildSections(posts);
